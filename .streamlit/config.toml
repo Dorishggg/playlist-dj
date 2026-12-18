@@ -1,0 +1,26 @@
+[server]
+address = "0.0.0.0"
+port = 8501
+
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[theme]
+base = "light"
+primaryColor = "#c8402f"
+backgroundColor = "#faf8f5"
+secondaryBackgroundColor = "#f1ede6"
+textColor = "#1f1d1a"
+linkColor = "#1f1d1a"
+borderColor = "#e4dfd6"
+showWidgetBorder = true
+baseRadius = "6px"
+font = "'Noto Sans SC', 'Microsoft YaHei', 'PingFang SC', sans-serif"
+headingFont = "'Noto Serif SC', 'Songti SC', 'SimSun', serif"
+chartCategoricalColors = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7"]
+
+[theme.sidebar]
+backgroundColor = "#f3efe8"

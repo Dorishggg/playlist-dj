@@ -1,4 +1,4 @@
-"""网易云音乐数据层：解析歌单链接、拉取歌曲与歌词、本地缓存。不涉及 AI。
+"""网易云音乐数据层：解析歌单链接、拉取歌曲与歌词。不涉及 AI。
 
 只用网易云网页端的公开接口，无需登录；歌单需为公开状态（含"我喜欢的音乐"）。
 """
@@ -69,16 +69,21 @@ def fetch_lyric(song_id: int) -> str:
     return _clean_lyric(data.get("lrc", {}).get("lyric", ""))
 
 
-def fetch_playlist(pid: int, on_progress=None, refresh: bool = False) -> dict:
-    """返回 {id, name, creator, songs: [{id, name, artists, album, year, lyric}]}，结果缓存到 data/。"""
-    cache = DATA_DIR / f"playlist_{pid}.json"
-    if cache.exists() and not refresh:
-        return json.loads(cache.read_text(encoding="utf-8"))
+def _added_dates(pl: dict) -> dict[int, str]:
+    return {t["id"]: time.strftime("%Y-%m-%d", time.localtime(t["at"] / 1000))
+            for t in pl["trackIds"] if t.get("at")}
 
+
+def fetch_playlist(pid: int, on_progress=None) -> dict:
+    """返回 {id, name, creator, platform, songs: [{id, name, artists, album, year, added, lyric}]}。
+
+    added 为收藏（加入歌单）的日期 YYYY-MM-DD。歌单不落盘，只保存在当前用户的浏览器会话里。
+    """
     pl = _get(f"{API}/v6/playlist/detail", id=pid, n=100000).get("playlist")
     if not pl:
         raise ValueError("歌单不存在或未公开（请在网易云里把歌单设为公开）")
     ids = [t["id"] for t in pl["trackIds"]]
+    added = _added_dates(pl)
 
     songs = []
     for i in range(0, len(ids), 200):  # 歌曲详情接口分批查
@@ -91,7 +96,9 @@ def fetch_playlist(pid: int, on_progress=None, refresh: bool = False) -> dict:
                 "name": s["name"],
                 "artists": " / ".join(a["name"] for a in s["ar"] if a.get("name")),
                 "album": s["al"].get("name") or "",
+                "cover": (s["al"].get("picUrl") or "") + "?param=120y120",
                 "year": year,
+                "added": added.get(s["id"]),
             })
 
     with ThreadPoolExecutor(8) as pool:
@@ -100,9 +107,7 @@ def fetch_playlist(pid: int, on_progress=None, refresh: bool = False) -> dict:
             if on_progress:
                 on_progress(k, len(songs))
 
-    result = {"id": pid, "name": pl["name"], "creator": pl["creator"]["nickname"], "songs": songs}
-    cache.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
-    return result
+    return {"id": pid, "name": pl["name"], "creator": pl["creator"]["nickname"], "platform": "网易云", "songs": songs}
 
 
 def song_url(song_id: int) -> str:
@@ -112,3 +117,18 @@ def song_url(song_id: int) -> str:
 def player_url(song_id: int) -> str:
     """网易云官方外链播放器（版权受限的歌曲可能无法播放）。"""
     return f"https://music.163.com/outchain/player?type=2&id={song_id}&auto=0&height=66"
+
+
+def search_users(nickname: str, limit: int = 6) -> list[dict]:
+    """按昵称搜索网易云用户，返回 [{uid, nickname, avatar, signature}]。"""
+    res = _get(f"{API}/search/get/web", s=nickname, type=1002, limit=limit).get("result") or {}
+    return [{"uid": u["userId"], "nickname": u["nickname"], "avatar": (u.get("avatarUrl") or "") + "?param=80y80",
+             "signature": u.get("signature") or ""} for u in res.get("userprofiles") or []]
+
+
+def user_playlists(uid: int) -> list[dict]:
+    """用户自己创建的歌单（第一个通常是「我喜欢的音乐」），不含收藏的别人的歌单。"""
+    res = _get(f"{API}/user/playlist", uid=uid, limit=100, offset=0)
+    return [{"id": p["id"], "name": p["name"], "count": p["trackCount"],
+             "cover": (p.get("coverImgUrl") or "") + "?param=120y120", "liked": p.get("specialType") == 5}
+            for p in res.get("playlist") or [] if (p.get("creator") or {}).get("userId") == uid]
