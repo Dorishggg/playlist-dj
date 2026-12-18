@@ -16,8 +16,15 @@ import requests
 DATA_DIR = Path(__file__).parent / "data"
 DATA_DIR.mkdir(exist_ok=True)
 
-HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://music.163.com"}
+# 云端服务器在海外，网易云会按来源地区拦截；带上国内 IP 头（开源网易云 API 项目的常用做法）
+CN_IP = "116.25.146.177"
+HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://music.163.com",
+           "X-Real-IP": CN_IP, "X-Forwarded-For": CN_IP}
 API = "https://music.163.com/api"
+
+
+class NeteaseError(RuntimeError):
+    pass
 
 
 def _get(url: str, **params) -> dict:
@@ -25,11 +32,17 @@ def _get(url: str, **params) -> dict:
         try:
             resp = requests.get(url, params=params, headers=HEADERS, timeout=15)
             resp.raise_for_status()
-            return resp.json()
+            data = resp.json()
+            break
         except (requests.RequestException, ValueError):
             if attempt == 2:
                 raise
             time.sleep(1 + attempt)
+    # 被风控或地区限制时，网易云返回的不是正常结构，把原始内容带出来便于排查
+    if not isinstance(data, dict) or data.get("code") not in (200, None):
+        snippet = str(data)[:200]
+        raise NeteaseError(f"网易云拒绝了这次请求（可能限制了海外服务器访问）：{snippet}")
+    return data
 
 
 def parse_playlist_id(text: str) -> int:
@@ -121,7 +134,9 @@ def player_url(song_id: int) -> str:
 
 def search_users(nickname: str, limit: int = 6) -> list[dict]:
     """按昵称搜索网易云用户，返回 [{uid, nickname, avatar, signature}]。"""
-    res = _get(f"{API}/search/get/web", s=nickname, type=1002, limit=limit).get("result") or {}
+    res = _get(f"{API}/search/get/web", s=nickname, type=1002, limit=limit).get("result")
+    if not isinstance(res, dict):  # 搜索被限制时 result 可能是字符串
+        raise NeteaseError(f"网易云搜索不可用（可能限制了海外服务器访问）：{str(res)[:200]}")
     return [{"uid": u["userId"], "nickname": u["nickname"], "avatar": (u.get("avatarUrl") or "") + "?param=80y80",
              "signature": u.get("signature") or ""} for u in res.get("userprofiles") or []]
 

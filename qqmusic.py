@@ -12,9 +12,10 @@ from concurrent.futures import ThreadPoolExecutor
 
 import requests
 
-from netease import _clean_lyric
+from netease import CN_IP, _clean_lyric
 
-HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://y.qq.com/"}
+HEADERS = {"User-Agent": "Mozilla/5.0", "Referer": "https://y.qq.com/",
+           "X-Real-IP": CN_IP, "X-Forwarded-For": CN_IP}  # 同网易云，应对海外服务器的地区限制
 ID_OFFSET = 10 ** 11
 PAGE = 500
 
